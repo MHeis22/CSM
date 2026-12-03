@@ -68,9 +68,26 @@ jobs:
         name: CSM ${{ steps.csm_version.outputs.version }}
         path: 'output/*'
 
+    # Platform packages (same DLLs, different install script)
+    - name: Upload Windows package
+      uses: actions/upload-artifact@v7
+      with:
+        name: CSM-${{ steps.csm_version.outputs.version }}-windows
+        path: |
+          output/*.dll
+          output/install.ps1
+
+    - name: Upload Linux package
+      uses: actions/upload-artifact@v7
+      with:
+        name: CSM-${{ steps.csm_version.outputs.version }}-linux
+        path: |
+          output/*.dll
+          output/install.sh
+
     # Pack API package (Nuget)
     - name: Build nuget API package
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && github.repository == 'CitiesSkylinesMultiplayer/CSM'
       working-directory: src/api
       run: nuget pack -Properties Configuration=Release -NonInteractive
 
@@ -78,13 +95,13 @@ jobs:
     - name: NuGet login
       uses: NuGet/login@v1
       id: login
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && github.repository == 'CitiesSkylinesMultiplayer/CSM'
       with:
         user: ${{ secrets.NUGET_USER }}
 
     # Publish API package (Nuget)
     - name: Publish API package
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && github.repository == 'CitiesSkylinesMultiplayer/CSM'
       working-directory: src/api
       run: nuget push CitiesSkylinesMultiplayer.API.${{ steps.csm_version.outputs.version }}.0.nupkg ${{steps.login.outputs.NUGET_API_KEY}} -NonInteractive -Source https://api.nuget.org/v3/index.json
 
@@ -104,11 +121,11 @@ jobs:
 
     - name: Login to docker registry
       run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && github.repository == 'CitiesSkylinesMultiplayer/CSM'
 
     - name: Push Docker Image
       run: docker push ghcr.io/citiesskylinesmultiplayer/apiserver:latest
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && github.repository == 'CitiesSkylinesMultiplayer/CSM'
 
     - name: Upload Docker Image
       uses: actions/upload-artifact@v7
