@@ -4,6 +4,8 @@ using ColossalFramework;
 using ColossalFramework.UI;
 using CSM.API.Commands;
 using CSM.API.Networking.Status;
+using ArrayHandler = CSM.BaseGame.Injections.ArrayHandler;
+using ResourceCommandHandler = CSM.BaseGame.Injections.ResourceCommandHandler;
 using CSM.Commands;
 using CSM.Commands.Data.Internal;
 using CSM.Commands.Handler.Game;
@@ -85,8 +87,8 @@ namespace CSM.Extensions
             SlowdownHelper.ClearLocalDropFrames();
 
             // Don't send money changes or stale id state from a previous session
-            CSM.BaseGame.Injections.ResourceCommandHandler.Clear();
-            CSM.BaseGame.Injections.ArrayHandler.Reset();
+            ResourceCommandHandler.Clear();
+            ArrayHandler.Reset();
 
             // TODO: Check if we need to reset more caches
         }
