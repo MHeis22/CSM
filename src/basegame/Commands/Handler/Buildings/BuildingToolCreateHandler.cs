@@ -1,4 +1,5 @@
 ﻿using System.Collections;
+using CSM.API;
 using CSM.API.Commands;
 using CSM.API.Helpers;
 using CSM.BaseGame.Commands.Data.Buildings;
@@ -35,13 +36,25 @@ namespace CSM.BaseGame.Commands.Handler.Buildings
             ReflectionHelper.SetAttr(controller, "m_collidingBuildings1", command.CollidingBuildings);
             ReflectionHelper.SetAttr(controller, "m_collidingDepth", 1);
 
-            ReflectionHelper.Call<IEnumerator>(tool, "CreateBuilding")?.MoveNext();
+            try
+            {
+                ReflectionHelper.Call<IEnumerator>(tool, "CreateBuilding")?.MoveNext();
+            }
+            catch (System.Exception ex)
+            {
+                // Log which prefab failed, so issues like client-placed service buildings
+                // not appearing on the host can be traced.
+                Log.Error($"BuildingToolCreateHandler: Failed to create building (prefab: {prefab?.name ?? "relocate " + command.Relocate}) from player {command.SenderId}", ex);
+                Chat.Instance?.PrintGameMessage(Chat.MessageType.Warning, $"Failed to sync a placed building ({prefab?.name}). Use /sync if the city looks different for other players.");
+            }
+            finally
+            {
+                ReflectionHelper.SetAttr(controller, "m_collidingDepth", 0);
+                controller.ClearColliding();
 
-            ReflectionHelper.SetAttr(controller, "m_collidingDepth", 0);
-            controller.ClearColliding();
-
-            ArrayHandler.StopApplying();
-            IgnoreHelper.Instance.EndIgnore();
+                ArrayHandler.StopApplying();
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }

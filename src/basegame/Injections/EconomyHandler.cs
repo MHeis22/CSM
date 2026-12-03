@@ -355,25 +355,45 @@ namespace CSM.BaseGame.Injections
     public static class ResourceCommandHandler
     {
         private static readonly List<EconomyResourceCommand> _commands = new List<EconomyResourceCommand>();
+        private static readonly object _lock = new object();
 
         public static void Queue(EconomyResourceCommand cmd)
         {
-            _commands.Add(cmd);
+            lock (_lock)
+            {
+                _commands.Add(cmd);
+            }
         }
 
         public static void Send()
         {
-            if (_commands.Count == 0)
-                return;
+            EconomyResourceCommand[] cmdArray;
+            // Take and clear atomically, otherwise commands queued from another thread
+            // between ToArray() and Clear() were lost (money drifting out of sync).
+            lock (_lock)
+            {
+                if (_commands.Count == 0)
+                    return;
 
-            EconomyResourceCommand[] cmdArray = _commands.ToArray();
+                cmdArray = _commands.ToArray();
+                _commands.Clear();
+            }
 
             Command.SendToAll(new EconomyResourcesCommand()
             {
                 Commands = cmdArray
             });
+        }
 
-            _commands.Clear();
+        /// <summary>
+        ///     Drops all queued commands, e.g. when a session ends, so they don't leak into the next one.
+        /// </summary>
+        public static void Clear()
+        {
+            lock (_lock)
+            {
+                _commands.Clear();
+            }
         }
     }
 }

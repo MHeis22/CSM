@@ -33,12 +33,20 @@ namespace CSM.Helpers
         // If the state machine was already initialized
         private static bool _initialized = false;
 
+        // Real time at which the state machine left a stable (Playing/Paused) state.
+        // Used to recover when a negotiation never completes, e.g. because a player
+        // disconnected or a response got lost, which otherwise left the game stuck
+        // with "Please wait until all players have reached the same play/pause state".
+        private static DateTime? _unstableSince = null;
+        private static readonly TimeSpan NegotiationTimeout = TimeSpan.FromSeconds(20);
+
         /// <summary>
         ///     Resets the speed and pause states and re-initializes the state machine.
         /// </summary>
         public static void ResetSpeedAndPauseState()
         {
             _initialized = false;
+            _unstableSince = null;
             SetSpeedStateInternal(1);
             SetPauseStateInternal(true);
         }
@@ -63,6 +71,8 @@ namespace CSM.Helpers
                 Initialize(SimulationManager.instance.SimulationPaused, SimulationManager.instance.SelectedSimulationSpeed);
                 _initialized = true;
             }
+
+            CheckNegotiationTimeout();
 
             // Stores if a speed or pause state negotiation is allowed to start or if a changed state should be ignored
             bool allowNegotiation = false;
@@ -113,6 +123,42 @@ namespace CSM.Helpers
 
             // Update play/pause state if needed
             ChangePauseStateIfNeeded();
+        }
+
+        /// <summary>
+        ///     Resets the negotiation state machine if it has not reached a stable state for too long.
+        /// </summary>
+        private static void CheckNegotiationTimeout()
+        {
+            if (IsStable())
+            {
+                _unstableSince = null;
+                return;
+            }
+
+            if (!_unstableSince.HasValue)
+            {
+                _unstableSince = DateTime.Now;
+                return;
+            }
+
+            // Don't interfere while a player is loading the world, this may take a while
+            if (MultiplayerManager.Instance.GameBlocked)
+            {
+                _unstableSince = DateTime.Now;
+                return;
+            }
+
+            if (DateTime.Now - _unstableSince.Value < NegotiationTimeout)
+                return;
+
+            Log.Warn($"[SpeedPauseHelper] Negotiation stuck in state {_state}, resetting.");
+            _state = SimulationManager.instance.SimulationPaused ? SpeedPauseState.Paused : SpeedPauseState.Playing;
+            _speed = SimulationManager.instance.SelectedSimulationSpeed;
+            _unstableSince = null;
+            SpeedPauseReachedHandler.SetWaitingFor(-1, 0);
+            SpeedPauseResponseHandler.ResetWaitingId();
+            Chat.Instance?.PrintGameMessage(Chat.MessageType.Warning, "Play/pause negotiation timed out and was reset. Press play/pause again if needed.");
         }
 
         /// <summary>

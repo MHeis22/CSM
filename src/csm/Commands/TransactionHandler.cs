@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using CSM.API;
 using CSM.API.Commands;
+using CSM.API.Helpers;
 using CSM.Commands.Data.Internal;
 using CSM.Container;
 
@@ -83,6 +84,10 @@ namespace CSM.Commands
                 catch (Exception ex)
                 {
                     Log.Error($"Exception while parsing {transaction.Var2.GetType().Name}", ex);
+                    // The handler may have thrown between Start/Stop calls. Reset so the
+                    // following commands are not applied with stale ids or ignored.
+                    CSM.BaseGame.Injections.ArrayHandler.Reset();
+                    IgnoreHelper.Instance.ResetIgnore();
                 }
             }
 

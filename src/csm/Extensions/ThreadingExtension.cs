@@ -70,7 +70,27 @@ namespace CSM.Extensions
                 Chat.Instance.PrintGameMessage(Chat.MessageType.Warning, "Warning: Synchronization problem detected. If you encounter problems, restart the multiplayer session!");
                 IgnoreHelper.Instance.ResetIgnore();
             }
+
+            // Check if the id collector/applier is stuck (an exception skipped its Stop call).
+            // Require two consecutive ticks so an operation running on the main thread
+            // at the moment of this check is not interrupted.
+            if (ArrayHandler.IsActive)
+            {
+                _arrayHandlerActiveTicks++;
+                if (_arrayHandlerActiveTicks >= 2)
+                {
+                    Log.Warn("ArrayHandler still active at end of simulation tick. Resetting.");
+                    ArrayHandler.Reset();
+                    _arrayHandlerActiveTicks = 0;
+                }
+            }
+            else
+            {
+                _arrayHandlerActiveTicks = 0;
+            }
         }
+
+        private int _arrayHandlerActiveTicks;
     }
 
     class MainThreadTracker : Singleton<MainThreadTracker>

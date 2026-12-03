@@ -8,9 +8,19 @@ namespace CSM.BaseGame.Commands.Handler.Net
     {
         protected override void Handle(NodeReleaseCommand command)
         {
+            // Skip if the node is already released locally (avoids touching a reused slot)
+            if (NetManager.instance.m_nodes.m_buffer[command.NodeId].m_flags == NetNode.Flags.None)
+                return;
+
             IgnoreHelper.Instance.StartIgnore();
-            NetManager.instance.ReleaseNode(command.NodeId);
-            IgnoreHelper.Instance.EndIgnore();
+            try
+            {
+                NetManager.instance.ReleaseNode(command.NodeId);
+            }
+            finally
+            {
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }

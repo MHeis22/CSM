@@ -8,9 +8,19 @@ namespace CSM.BaseGame.Commands.Handler.Buildings
     {
         protected override void Handle(BuildingRemoveCommand command)
         {
+            // Skip if the building is already released locally (avoids touching a reused slot)
+            if (BuildingManager.instance.m_buildings.m_buffer[command.BuildingId].m_flags == Building.Flags.None)
+                return;
+
             IgnoreHelper.Instance.StartIgnore();
-            BuildingManager.instance.ReleaseBuilding(command.BuildingId);
-            IgnoreHelper.Instance.EndIgnore();
+            try
+            {
+                BuildingManager.instance.ReleaseBuilding(command.BuildingId);
+            }
+            finally
+            {
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }

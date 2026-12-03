@@ -184,7 +184,14 @@ namespace CSM.Panels
             Version version = Assembly.GetAssembly(typeof(CSM)).GetName().Version;
 
             string message = $"Version {version.Major}.{version.Minor}\n" +
-                             "Last Update: November 15th, 2025\n\n" +
+                             "Last Update: December 4th, 2026 (stability fork)\n\n" +
+                             "- Stability fork fixes:\n" +
+                             "  - Fix connection timeout with Content Creator Packs 30/31\n" +
+                             "  - Recover from failed commands instead of breaking id sync\n" +
+                             "  - Ignore remote removals of already removed objects\n" +
+                             "  - Smooth slowdown instead of freezing at high speed\n" +
+                             "  - Reset play/pause negotiation if stuck for 20s\n" +
+                             "  - Thread-safe money sync queue\n\n" +
                              "- Features:\n" +
                              "  - Support Industries DLC\n" +
                              "    - Sync initial variation of industry buildings\n" +

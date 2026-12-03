@@ -37,6 +37,26 @@ namespace CSM.BaseGame.Injections
         }
 
         /// <summary>
+        /// True if collecting or applying is still active (e.g. after an exception skipped the Stop call).
+        /// </summary>
+        public static bool IsActive => _collecting || _applying;
+
+        /// <summary>
+        /// Resets all state. Used to recover when a handler or patched game method threw
+        /// before StopCollecting/StopApplying was reached; otherwise the stuck state would
+        /// break id synchronization for the rest of the session.
+        /// </summary>
+        public static void Reset()
+        {
+            _collecting = false;
+            _applying = false;
+            _array16Collected.Clear();
+            _array32Collected.Clear();
+            _list16Pointer = 0;
+            _list32Pointer = 0;
+        }
+
+        /// <summary>
         /// Start collecting ids from id reservations.
         /// </summary>
         public static void StartCollecting()

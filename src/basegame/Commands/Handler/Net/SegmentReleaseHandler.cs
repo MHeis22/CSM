@@ -8,9 +8,19 @@ namespace CSM.BaseGame.Commands.Handler.Net
     {
         protected override void Handle(SegmentReleaseCommand command)
         {
+            // Skip if the segment is already released locally (avoids touching a reused slot)
+            if (NetManager.instance.m_segments.m_buffer[command.SegmentId].m_flags == NetSegment.Flags.None)
+                return;
+
             IgnoreHelper.Instance.StartIgnore();
-            NetManager.instance.ReleaseSegment(command.SegmentId, command.KeepNodes);
-            IgnoreHelper.Instance.EndIgnore();
+            try
+            {
+                NetManager.instance.ReleaseSegment(command.SegmentId, command.KeepNodes);
+            }
+            finally
+            {
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }

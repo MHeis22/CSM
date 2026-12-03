@@ -19,6 +19,15 @@ namespace CSM.Helpers
         private static readonly object _toDropLock = new object();
         private static int _dropInterval;
         private static int _curTickInc = 0;
+
+        // Frames this machine dropped itself in the last reporting window. Frames another
+        // player dropped are only dropped here as far as they exceed these, otherwise both
+        // machines would lose the same lag twice.
+        private static int _recentLocalDrops = 0;
+
+        // Minimum number of ticks between two forced drops. Dropping every tick
+        // (interval 0) froze the game completely until the queue was drained.
+        private const int MinDropInterval = 2;
         
         /// <summary>
         ///     Called by the TickLoopHandler when a frame was dropped.
@@ -44,6 +53,11 @@ namespace CSM.Helpers
                 _locallyDroppedFrames = 0;
             }
 
+            lock (_toDropLock)
+            {
+                _recentLocalDrops = dropped;
+            }
+
             if (dropped > 0)
             {
                 Log.Debug($"{dropped} dropped frames!");
@@ -65,10 +79,22 @@ namespace CSM.Helpers
             int ticksUntil = (int) (10 * (1 / Time.fixedDeltaTime)); // 10 seconds * ticks per second (1/tick interval)
             lock (_toDropLock)
             {
-                _framesToDrop += frames;
+                // Don't drop frames we already lost locally in the same window
+                int alreadyDropped = System.Math.Min(_recentLocalDrops, frames);
+                _recentLocalDrops -= alreadyDropped;
+                frames -= alreadyDropped;
+                if (frames <= 0)
+                {
+                    return;
+                }
+
+                // Cap the queue so the game is slowed down smoothly (at most every
+                // MinDropInterval-th tick is dropped) instead of stopping completely.
+                int maxQueued = ticksUntil / MinDropInterval;
+                _framesToDrop = System.Math.Min(_framesToDrop + frames, maxQueued);
                 if (_framesToDrop > 0)
                 {
-                    _dropInterval = ticksUntil / _framesToDrop;
+                    _dropInterval = System.Math.Max(MinDropInterval, ticksUntil / _framesToDrop);
                 }
             }
             Log.Debug($"Dropping {_framesToDrop} frames in the next 10 seconds (drop every {_dropInterval} frames)");

@@ -84,6 +84,10 @@ namespace CSM.Extensions
             SlowdownHelper.ClearDropFrames();
             SlowdownHelper.ClearLocalDropFrames();
 
+            // Don't send money changes or stale id state from a previous session
+            CSM.BaseGame.Injections.ResourceCommandHandler.Clear();
+            CSM.BaseGame.Injections.ArrayHandler.Reset();
+
             // TODO: Check if we need to reset more caches
         }
 

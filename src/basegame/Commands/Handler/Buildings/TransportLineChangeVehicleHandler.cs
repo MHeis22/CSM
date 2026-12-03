@@ -8,18 +8,29 @@ namespace CSM.BaseGame.Commands.Handler.Buildings
     {
         protected override void Handle(ServiceBuildingChangeVehicleCommand command)
         {
-            IgnoreHelper.Instance.StartIgnore();
+            Building building = BuildingManager.instance.m_buildings.m_buffer[command.BuildingId];
+            // The building may not exist locally (e.g. its creation failed on this side)
+            if (building.m_flags == Building.Flags.None || building.Info == null)
+                return;
 
-            PlayerBuildingAI pbi = BuildingManager.instance.m_buildings.m_buffer[command.BuildingId].Info.m_buildingAI as PlayerBuildingAI;
+            PlayerBuildingAI pbi = building.Info.m_buildingAI as PlayerBuildingAI;
+            if (pbi == null)
+                return;
 
             VehicleInfo vehicle = null;
             if (command.Vehicle.HasValue) {
                 vehicle = PrefabCollection<VehicleInfo>.GetPrefab(command.Vehicle.Value);
             }
 
-            ReflectionHelper.Call(pbi, "ReplaceVehicles", new [] { typeof(ushort), typeof(VehicleInfo) }, command.BuildingId, vehicle);
-
-            IgnoreHelper.Instance.EndIgnore();
+            IgnoreHelper.Instance.StartIgnore();
+            try
+            {
+                ReflectionHelper.Call(pbi, "ReplaceVehicles", new [] { typeof(ushort), typeof(VehicleInfo) }, command.BuildingId, vehicle);
+            }
+            finally
+            {
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }
