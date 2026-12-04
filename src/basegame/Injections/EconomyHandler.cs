@@ -295,7 +295,7 @@ namespace CSM.BaseGame.Injections
         }
 
         public static void Postfix(Resource resource, ItemClass.Service service, ItemClass.SubService subService,
-            ItemClass.Level level, DistrictPolicies.Taxation taxationPolicies, int amount, int __result, ref bool __state)
+            ItemClass.Level level, DistrictPolicies.Taxation taxationPolicies, int amount, ref bool __state)
         {
             AddPrivateIncome.DontRunPatch = false;
 
@@ -311,7 +311,7 @@ namespace CSM.BaseGame.Injections
                 SubService = subService,
                 Level = level,
                 Taxation = taxationPolicies
-            }, __result);
+            });
         }
     }
 
@@ -342,12 +342,11 @@ namespace CSM.BaseGame.Injections
         }
 
         public static void Postfix(int amount, ItemClass.Service service, ItemClass.SubService subService,
-            ItemClass.Level level, int taxRate, int __result, bool __state)
+            ItemClass.Level level, int taxRate, bool __state)
         {
             if (!__state)
                 return;
 
-            // Queued after the original ran, so the actual (taxed) result can be sent along
             ResourceCommandHandler.Queue(new EconomyResourceCommand()
             {
                 Action = ResourceAction.PRIVATE,
@@ -356,16 +355,18 @@ namespace CSM.BaseGame.Injections
                 SubService = subService,
                 Level = level,
                 TaxRate = taxRate
-            }, __result);
+            });
         }
     }
 
     /// <summary>
     ///     Class to buffer EconomyResourceCommands to prevent packet spam.
     ///     Queued packets are sent by the ThreadingExtension every 2 seconds.
-    ///     Commands with the same parameters are aggregated: on the host every building's
-    ///     income and upkeep goes through here, which used to create tens of thousands of
-    ///     commands per batch in big cities.
+    ///     Calls with the same parameters are grouped into one command carrying the list of
+    ///     amounts: on the host every building's income and upkeep goes through here, which
+    ///     created tens of thousands of full commands per batch in big cities. The amounts are
+    ///     NOT summed, because the game rounds taxes per call: replaying a sum gave the clients
+    ///     a very different weekly income than the host.
     /// </summary>
     public static class ResourceCommandHandler
     {
@@ -406,33 +407,12 @@ namespace CSM.BaseGame.Injections
             }
         }
 
-        private class Entry
-        {
-            public long Amount;
-            public long Result;
-            public bool HasResult;
-        }
-
         // Insertion order is kept so the receiver applies changes in roughly the original order
-        private static readonly Dictionary<Key, Entry> _entries = new Dictionary<Key, Entry>();
+        private static readonly Dictionary<Key, List<int>> _entries = new Dictionary<Key, List<int>>();
         private static readonly List<Key> _order = new List<Key>();
-        private static readonly List<EconomyResourceCommand> _flushed = new List<EconomyResourceCommand>();
         private static readonly object _lock = new object();
 
-        // Keep aggregated amounts well within int range (ResourceAmount is an int)
-        private const long MaxAggregate = int.MaxValue / 2;
-
         public static void Queue(EconomyResourceCommand cmd)
-        {
-            Queue(cmd, 0, false);
-        }
-
-        public static void Queue(EconomyResourceCommand cmd, long result)
-        {
-            Queue(cmd, result, true);
-        }
-
-        private static void Queue(EconomyResourceCommand cmd, long result, bool hasResult)
         {
             Key key = new Key
             {
@@ -447,44 +427,15 @@ namespace CSM.BaseGame.Injections
 
             lock (_lock)
             {
-                if (!_entries.TryGetValue(key, out Entry entry))
+                if (!_entries.TryGetValue(key, out List<int> amounts))
                 {
-                    entry = new Entry();
-                    _entries[key] = entry;
+                    amounts = new List<int>();
+                    _entries[key] = amounts;
                     _order.Add(key);
                 }
-                else if (Math.Abs(entry.Amount + cmd.ResourceAmount) > MaxAggregate)
-                {
-                    // Flush this entry early to avoid int overflow
-                    _flushed.Add(ToCommand(key, entry));
-                    entry.Amount = 0;
-                    entry.Result = 0;
-                }
 
-                entry.Amount += cmd.ResourceAmount;
-                if (hasResult)
-                {
-                    entry.Result += result;
-                    entry.HasResult = true;
-                }
+                amounts.Add(cmd.ResourceAmount);
             }
-        }
-
-        private static EconomyResourceCommand ToCommand(Key key, Entry entry)
-        {
-            return new EconomyResourceCommand
-            {
-                Action = key.Action,
-                ResourceType = key.ResourceType,
-                ResourceAmount = (int)entry.Amount,
-                Service = key.Service,
-                SubService = key.SubService,
-                Level = key.Level,
-                Taxation = key.Taxation,
-                TaxRate = key.TaxRate,
-                ExpectedResult = entry.Result,
-                HasExpectedResult = entry.HasResult
-            };
         }
 
         public static void Send()
@@ -494,25 +445,35 @@ namespace CSM.BaseGame.Injections
             // between reading and clearing were lost (money drifting out of sync).
             lock (_lock)
             {
-                if (_order.Count == 0 && _flushed.Count == 0)
+                if (_order.Count == 0)
                     return;
 
-                List<EconomyResourceCommand> cmds = new List<EconomyResourceCommand>(_flushed.Count + _order.Count);
-                cmds.AddRange(_flushed);
-                foreach (Key key in _order)
+                cmdArray = new EconomyResourceCommand[_order.Count];
+                for (int i = 0; i < _order.Count; i++)
                 {
-                    Entry entry = _entries[key];
-                    if (entry.Amount != 0 || entry.Result != 0)
-                        cmds.Add(ToCommand(key, entry));
+                    Key key = _order[i];
+                    List<int> amounts = _entries[key];
+                    EconomyResourceCommand cmd = new EconomyResourceCommand
+                    {
+                        Action = key.Action,
+                        ResourceType = key.ResourceType,
+                        Service = key.Service,
+                        SubService = key.SubService,
+                        Level = key.Level,
+                        Taxation = key.Taxation,
+                        TaxRate = key.TaxRate
+                    };
+
+                    if (amounts.Count == 1)
+                        cmd.ResourceAmount = amounts[0];
+                    else
+                        cmd.Amounts = amounts.ToArray();
+
+                    cmdArray[i] = cmd;
                 }
 
-                _flushed.Clear();
                 _entries.Clear();
                 _order.Clear();
-
-                if (cmds.Count == 0)
-                    return;
-                cmdArray = cmds.ToArray();
             }
 
             Command.SendToAll(new EconomyResourcesCommand()
@@ -528,7 +489,6 @@ namespace CSM.BaseGame.Injections
         {
             lock (_lock)
             {
-                _flushed.Clear();
                 _entries.Clear();
                 _order.Clear();
             }

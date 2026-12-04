@@ -184,7 +184,7 @@ namespace CSM.Panels
             Version version = Assembly.GetAssembly(typeof(CSM)).GetName().Version;
 
             string message = $"Version {version.Major}.{version.Minor}\n" +
-                             "Last Update: December 4th, 2026 (stability fork 2)\n\n" +
+                             "Last Update: December 4th, 2026 (stability fork 3)\n\n" +
                              "- Stability fork fixes:\n" +
                              "  - Fix connection timeout with Content Creator Packs 30/31\n" +
                              "  - Recover from failed commands instead of breaking id sync\n" +
@@ -193,6 +193,7 @@ namespace CSM.Panels
                              "  - Reset play/pause negotiation if stuck for 20s\n" +
                              "  - Thread-safe money sync queue\n" +
                              "  - Much less money sync traffic in big cities\n" +
+                             "  - Fix: clients showed a much lower weekly income than the host\n" +
                              "  - Joins and /sync recover from errors, queue up\n" +
                              "  - Changes made while a player loads are kept\n" +
                              "  - Zoning merges cells, cursors don't delay builds\n" +

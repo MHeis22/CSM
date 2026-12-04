@@ -60,15 +60,11 @@ namespace CSM.BaseGame.Commands.Data.Economy
         public int TaxRate { get; set; }
 
         /// <summary>
-        ///     The amount the sender's game actually added (after taxes). Commands are aggregated
-        ///     before sending, and the game rounds taxes per call, so the receiver corrects its
-        ///     cash by the difference to stay exactly in sync.
+        ///     If set, the action is applied once for each of these amounts (instead of
+        ///     ResourceAmount). Used to group many calls with the same parameters compactly.
         /// </summary>
-        [ProtoMember(9)]
-        public long ExpectedResult { get; set; }
-
-        [ProtoMember(10)]
-        public bool HasExpectedResult { get; set; }
+        [ProtoMember(11, IsPacked = true)]
+        public int[] Amounts { get; set; }
     }
 
     public enum ResourceAction
