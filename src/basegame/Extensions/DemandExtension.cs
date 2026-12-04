@@ -10,6 +10,9 @@ namespace CSM.BaseGame.Extensions
     /// </summary>
     public class DemandExtension : DemandExtensionBase
     {
+        private static int _lastResidential = -1, _lastCommercial = -1, _lastWorkplace = -1;
+        private static System.DateTime _lastSent = System.DateTime.MinValue;
+
         public override int OnCalculateCommercialDemand(int originalDemand)
         {
             switch (Command.CurrentRole)
@@ -38,6 +41,20 @@ namespace CSM.BaseGame.Extensions
                         int ResidentialDemand = Singleton<ZoneManager>.instance.m_residentialDemand;
                         int CommercialDemand = Singleton<ZoneManager>.instance.m_commercialDemand;
                         int WorkplaceDemant = Singleton<ZoneManager>.instance.m_workplaceDemand;
+
+                        // Only send when the values changed (at most once per second), plus every
+                        // 10 seconds so newly joined players get the values (this is called several
+                        // times per second)
+                        double sinceLast = (System.DateTime.Now - _lastSent).TotalSeconds;
+                        bool changed = ResidentialDemand != _lastResidential || CommercialDemand != _lastCommercial ||
+                                       WorkplaceDemant != _lastWorkplace;
+                        if (sinceLast < 1 || (!changed && sinceLast < 10))
+                            break;
+
+                        _lastResidential = ResidentialDemand;
+                        _lastCommercial = CommercialDemand;
+                        _lastWorkplace = WorkplaceDemant;
+                        _lastSent = System.DateTime.Now;
 
                         Command.SendToClients(new DemandDisplayedCommand
                         {

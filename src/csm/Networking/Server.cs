@@ -37,6 +37,8 @@ namespace CSM.Networking
         // Must stay comfortably below the GS's KickTime (default 15s), since the
         // registration entry expires if no heartbeat arrives before then.
         private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(5);
+        private string _cachedLocalIp;
+        private DateTime _cachedLocalIpTime;
 
         // Connected clients
         public Dictionary<int, CSMPlayer> ConnectedPlayers { get; } = new Dictionary<int, CSMPlayer>();
@@ -190,9 +192,16 @@ namespace CSM.Networking
         /// </summary>
         private ServerRegistrationCommand BuildRegistrationCommand()
         {
-            string localIp = NetUtils.GetLocalIp(LocalAddrType.IPv4);
-            if (string.IsNullOrEmpty(localIp))
-                localIp = NetUtils.GetLocalIp(LocalAddrType.IPv6);
+            // Enumerating network adapters is slow; only refresh the local ip once a minute
+            if (_cachedLocalIp == null || DateTime.Now - _cachedLocalIpTime > TimeSpan.FromMinutes(1))
+            {
+                string ip = NetUtils.GetLocalIp(LocalAddrType.IPv4);
+                if (string.IsNullOrEmpty(ip))
+                    ip = NetUtils.GetLocalIp(LocalAddrType.IPv6);
+                _cachedLocalIp = ip ?? string.Empty;
+                _cachedLocalIpTime = DateTime.Now;
+            }
+            string localIp = _cachedLocalIp;
 
             return new ServerRegistrationCommand
             {
@@ -219,7 +228,9 @@ namespace CSM.Networking
             MultiplayerManager.Instance.PlayerList.Clear();
             ConnectedPlayers.Clear();
             TransactionHandler.ClearTransactions();
-            Singleton<ToolSimulator>.instance.Clear();
+            MultiplayerManager.Instance.ResetJoinState();
+            // Destroys cursor game objects, which is only allowed on the main thread
+            MultiplayerManager.QueueMainThread(() => Singleton<ToolSimulator>.instance.Clear());
 
             // Clear steam presence. This prevents users from clicking "Join Game".
             if (CSM.IsSteamPresent)
@@ -239,7 +250,8 @@ namespace CSM.Networking
             if (Status != ServerStatus.Running)
                 return;
 
-            _netServer.SendToAll(Serializer.Serialize(message), DeliveryMethod.ReliableOrdered);
+            byte[] data = Serializer.Serialize(message);
+            _netServer.SendToAll(data, Delivery.For(message, data.Length));
 
             Log.Debug($"Sending {message.GetType().Name} to all clients");
         }
@@ -252,7 +264,8 @@ namespace CSM.Networking
             if (Status != ServerStatus.Running)
                 return;
 
-            peer.Send(Serializer.Serialize(message), DeliveryMethod.ReliableOrdered);
+            byte[] data = Serializer.Serialize(message);
+            peer.Send(data, Delivery.For(message, data.Length));
 
             Log.Debug($"Sending {message.GetType().Name} to client at {peer.EndPoint.Address}:{peer.EndPoint.Port}");
         }
@@ -270,6 +283,55 @@ namespace CSM.Networking
             {
                 SendToApiServer(BuildRegistrationCommand());
                 _lastKeepAlive = DateTime.Now;
+            }
+
+            CheckJoinState();
+        }
+
+        private static readonly TimeSpan JoinTimeout = TimeSpan.FromMinutes(15);
+        private DateTime? _blockedWithoutJoinSince;
+
+        /// <summary>
+        ///     Recovers from joins/resyncs that never finish and starts queued resync requests.
+        /// </summary>
+        private void CheckJoinState()
+        {
+            CSMPlayer joining = ConnectedPlayers.Values.FirstOrDefault(p => p.Status != ClientStatus.Connected);
+
+            // A player that has not finished joining after a long time is kicked, which unblocks the game
+            if (joining != null && DateTime.Now - Commands.Handler.Internal.ConnectionRequestHandler.JoinStartedAt > JoinTimeout)
+            {
+                Log.Warn($"Player {joining.Username} did not finish joining within {JoinTimeout.TotalMinutes} minutes, disconnecting.");
+                Chat.Instance?.PrintGameMessage(Chat.MessageType.Warning, $"{joining.Username} took too long to join and was disconnected.");
+                joining.NetPeer.Disconnect();
+                return;
+            }
+
+            // The game is blocked, but nobody is joining: stale block (e.g. joining player vanished)
+            if (joining == null && MultiplayerManager.Instance.GameBlocked &&
+                Commands.Handler.Internal.ConnectionRequestHandler.WorldLoadingPlayer == null)
+            {
+                if (!_blockedWithoutJoinSince.HasValue)
+                {
+                    _blockedWithoutJoinSince = DateTime.Now;
+                }
+                else if (DateTime.Now - _blockedWithoutJoinSince.Value > TimeSpan.FromSeconds(30))
+                {
+                    Log.Warn("Game blocked without a joining player, unblocking.");
+                    _blockedWithoutJoinSince = null;
+                    SendToClients(new Commands.Data.Internal.ClientJoiningCommand { JoiningFinished = true, JoiningUsername = "" });
+                    MultiplayerManager.Instance.UnblockGame();
+                }
+            }
+            else
+            {
+                _blockedWithoutJoinSince = null;
+            }
+
+            // Start the next queued /sync request once nobody is joining anymore
+            if (joining == null && !MultiplayerManager.Instance.GameBlocked)
+            {
+                Commands.Handler.Internal.RequestWorldTransferHandler.ProcessPending();
             }
         }
 
@@ -342,7 +404,8 @@ namespace CSM.Networking
                             continue;
 
                         // Send the message so the other client can stay in sync
-                        client.Send(data, DeliveryMethod.ReliableOrdered);
+                        // (with the delivery method it was received with, see Delivery.For)
+                        client.Send(data, deliveryMethod);
                     }
                 }
             }
@@ -409,8 +472,13 @@ namespace CSM.Networking
             this.ConnectedPlayers.Remove(player.NetPeer.Id);
             CommandInternal.Instance.HandleClientDisconnect(player);
             TransactionHandler.ClearTransactions(player.NetPeer.Id);
-            Singleton<ToolSimulator>.instance.RemoveSender(player.NetPeer.Id);
-            Singleton<ToolSimulatorCursorManager>.instance.RemoveCursorView(player.NetPeer.Id);
+            int peerId = player.NetPeer.Id;
+            // Destroys cursor game objects, which is only allowed on the main thread
+            MultiplayerManager.QueueMainThread(() =>
+            {
+                Singleton<ToolSimulator>.instance.RemoveSender(peerId);
+                Singleton<ToolSimulatorCursorManager>.instance.RemoveCursorView(peerId);
+            });
 
             if (CSM.IsSteamPresent)
             {

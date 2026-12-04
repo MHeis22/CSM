@@ -325,8 +325,10 @@ namespace CSM.Networking
             StopMainMenuEventProcessor();
             MultiplayerManager.Instance.PlayerList.Clear();
             TransactionHandler.ClearTransactions();
-            Singleton<ToolSimulator>.instance.Clear();
+            // Destroys cursor game objects, which is only allowed on the main thread
+            MultiplayerManager.QueueMainThread(() => Singleton<ToolSimulator>.instance.Clear());
             CommandInternal.Instance.GetCommandHandler<WorldTransferCommand, WorldTransferHandler>().CleanUp();
+            CommandReceiver.ClearLoadingBuffer();
 
             if (CSM.IsSteamPresent)
             {
@@ -360,6 +362,9 @@ namespace CSM.Networking
                 }
             }
 
+            // Don't carry a blocked game (interrupted join/resync) over into the next session
+            MultiplayerManager.Instance.ResetJoinState();
+
             Log.Info("Disconnected from server");
         }
 
@@ -375,7 +380,8 @@ namespace CSM.Networking
 
             Log.Debug($"Sending {message.GetType().Name} to server");
 
-            server.Send(Serializer.Serialize(message), DeliveryMethod.ReliableOrdered);
+            byte[] data = Serializer.Serialize(message);
+            server.Send(data, Delivery.For(message, data.Length));
         }
 
         /// <summary>

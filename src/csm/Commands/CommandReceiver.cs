@@ -3,6 +3,7 @@ using CSM.API;
 using CSM.API.Commands;
 using CSM.Commands.Data.Internal;
 using CSM.Commands.Handler.Internal;
+using CSM.API.Networking.Status;
 using CSM.Networking;
 using LiteNetLib;
 
@@ -10,6 +11,74 @@ namespace CSM.Commands
 {
     public static class CommandReceiver
     {
+        private class BufferedCommand
+        {
+            public CommandHandler Handler;
+            public CommandBase Command;
+        }
+
+        private static readonly System.Collections.Generic.List<BufferedCommand> _loadingBuffer =
+            new System.Collections.Generic.List<BufferedCommand>();
+
+        private static bool ShouldBufferWhileLoading(CommandBase cmd)
+        {
+            if (MultiplayerManager.Instance.CurrentRole != MultiplayerRole.Client)
+                return false;
+
+            if (cmd is WorldTransferCommand)
+                return false;
+
+            ClientStatus status = MultiplayerManager.Instance.CurrentClient.Status;
+            if (status == ClientStatus.Loading)
+                return true;
+
+            // Transfer in progress: the save was already created, so later commands are not part of it
+            return status == ClientStatus.Downloading &&
+                   CommandInternal.Instance.GetCommandHandler<WorldTransferCommand, WorldTransferHandler>().WorldFileCombiner != null;
+        }
+
+        /// <summary>
+        ///     Applies all commands that were received while the world was loading.
+        ///     Must be called on the simulation thread after the level was loaded.
+        /// </summary>
+        public static void ReplayLoadingBuffer()
+        {
+            BufferedCommand[] commands;
+            lock (_loadingBuffer)
+            {
+                commands = _loadingBuffer.ToArray();
+                _loadingBuffer.Clear();
+            }
+
+            if (commands.Length > 0)
+            {
+                Log.Info($"Applying {commands.Length} commands received while loading the world.");
+            }
+
+            foreach (BufferedCommand buffered in commands)
+            {
+                try
+                {
+                    if (!TransactionHandler.CheckReceived(buffered.Handler, buffered.Command))
+                    {
+                        buffered.Handler.Parse(buffered.Command);
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Log.Error($"Failed to apply buffered {buffered.Command.GetType().Name}", ex);
+                }
+            }
+        }
+
+        public static void ClearLoadingBuffer()
+        {
+            lock (_loadingBuffer)
+            {
+                _loadingBuffer.Clear();
+            }
+        }
+
         /// <summary>
         ///     This method is used to parse an incoming message on the client
         ///     and execute the appropriate actions.
@@ -23,6 +92,18 @@ namespace CSM.Commands
 
             if (handler == null)
             {
+                return false;
+            }
+
+            // While the client receives and loads the world, commands that were sent after the save
+            // was created must not be applied to the old world (they were lost before, causing a
+            // desync for everything built during a join or /sync). Buffer and replay them after loading.
+            if (ShouldBufferWhileLoading(cmd))
+            {
+                lock (_loadingBuffer)
+                {
+                    _loadingBuffer.Add(new BufferedCommand { Handler = handler, Command = cmd });
+                }
                 return false;
             }
 

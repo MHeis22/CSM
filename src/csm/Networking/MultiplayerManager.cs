@@ -192,13 +192,28 @@ namespace CSM.Networking
                 GameBlocked = true;
         }
 
+        /// <summary>
+        ///     Clears all join/resync state. Called when a session ends, so a join that was
+        ///     interrupted (host stopped, connection lost) doesn't leave the next session
+        ///     blocked/paused.
+        /// </summary>
+        public void ResetJoinState()
+        {
+            Commands.Handler.Internal.ConnectionRequestHandler.WorldLoadingPlayer = null;
+            Commands.Handler.Internal.RequestWorldTransferHandler.ClearPending();
+            if (GameBlocked)
+            {
+                UnblockGame();
+            }
+        }
+
         public void UnblockGame()
         {
             QueueMainThread(PanelManager.HidePanel<JoinStatusPanel>);
             GameBlocked = false;
         }
 
-        private static void QueueMainThread(Action action)
+        public static void QueueMainThread(Action action)
         {
             if (Dispatcher.currentSafe == ThreadHelper.dispatcher)
             {

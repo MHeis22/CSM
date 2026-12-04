@@ -68,10 +68,61 @@ namespace CSM.Networking
             return null;
         }
 
-        // TODO: Cache response
+        private class CacheEntry
+        {
+            public IPAddress Address;
+            public bool Failed;
+            public DateTime Expires;
+        }
+
+        private static readonly System.Collections.Generic.Dictionary<string, CacheEntry> _ipv4Cache =
+            new System.Collections.Generic.Dictionary<string, CacheEntry>();
+
+        private static readonly TimeSpan SuccessLifetime = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        ///     Resolves the IPv4 address of a host. Results (also failures) are cached, because this
+        ///     is called from the simulation thread every few seconds (API server keep-alive) and a
+        ///     blocking DNS lookup there stalls the game, especially without internet access.
+        /// </summary>
         public static IPAddress GetIpv4(string host)
         {
-            return Dns.GetHostEntry(host).AddressList.FirstOrDefault(resolveAddress => resolveAddress.AddressFamily == AddressFamily.InterNetwork);
+            CacheEntry entry;
+            lock (_ipv4Cache)
+            {
+                if (_ipv4Cache.TryGetValue(host, out entry) && DateTime.UtcNow < entry.Expires)
+                {
+                    if (entry.Failed)
+                        throw new SocketException((int)SocketError.HostNotFound);
+                    return entry.Address;
+                }
+            }
+
+            entry = new CacheEntry();
+            try
+            {
+                IPAddress ip;
+                if (IPAddress.TryParse(host, out ip) && ip.AddressFamily == AddressFamily.InterNetwork)
+                    entry.Address = ip;
+                else
+                    entry.Address = Dns.GetHostEntry(host).AddressList.FirstOrDefault(resolveAddress => resolveAddress.AddressFamily == AddressFamily.InterNetwork);
+                entry.Expires = DateTime.UtcNow + SuccessLifetime;
+                return entry.Address;
+            }
+            catch (Exception)
+            {
+                entry.Failed = true;
+                entry.Expires = DateTime.UtcNow + FailureLifetime;
+                throw;
+            }
+            finally
+            {
+                lock (_ipv4Cache)
+                {
+                    _ipv4Cache[host] = entry;
+                }
+            }
         }
     }
 }

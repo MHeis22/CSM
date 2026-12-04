@@ -39,8 +39,19 @@ namespace CSM.Commands.Handler.Internal
                     MultiplayerManager.Instance.CurrentClient.Status = ClientStatus.Loading;
                     
                     MultiplayerManager.Instance.CurrentClient.StopMainMenuEventProcessor();
-                    
-                    SaveHelpers.LoadLevel(WorldFileCombiner.GetWorldFile());
+
+                    try
+                    {
+                        SaveHelpers.LoadLevel(WorldFileCombiner.GetWorldFile());
+                    }
+                    catch (System.Exception ex)
+                    {
+                        // Otherwise the client stays in the Loading state forever and the host stays blocked
+                        Log.Error("Failed to load the received world", ex);
+                        CleanUp();
+                        MultiplayerManager.Instance.CurrentClient.Disconnect();
+                        return;
+                    }
                     
                     MultiplayerManager.Instance.UnblockGame();
                     

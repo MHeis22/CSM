@@ -295,7 +295,7 @@ namespace CSM.BaseGame.Injections
         }
 
         public static void Postfix(Resource resource, ItemClass.Service service, ItemClass.SubService subService,
-            ItemClass.Level level, DistrictPolicies.Taxation taxationPolicies, int amount, ref bool __state)
+            ItemClass.Level level, DistrictPolicies.Taxation taxationPolicies, int amount, int __result, ref bool __state)
         {
             AddPrivateIncome.DontRunPatch = false;
 
@@ -311,7 +311,7 @@ namespace CSM.BaseGame.Injections
                 SubService = subService,
                 Level = level,
                 Taxation = taxationPolicies
-            });
+            }, __result);
         }
     }
 
@@ -323,8 +323,10 @@ namespace CSM.BaseGame.Injections
         public static bool DontRunPatch = false;
 
         public static bool Prefix(int amount, ItemClass.Service service, ItemClass.SubService subService,
-            ItemClass.Level level, int taxRate, ref int __result)
+            ItemClass.Level level, int taxRate, ref int __result, out bool __state)
         {
+            __state = false;
+
             if (DontRunPatch)
                 return true;
 
@@ -335,6 +337,17 @@ namespace CSM.BaseGame.Injections
                 return false;
             }
 
+            __state = true;
+            return true;
+        }
+
+        public static void Postfix(int amount, ItemClass.Service service, ItemClass.SubService subService,
+            ItemClass.Level level, int taxRate, int __result, bool __state)
+        {
+            if (!__state)
+                return;
+
+            // Queued after the original ran, so the actual (taxed) result can be sent along
             ResourceCommandHandler.Queue(new EconomyResourceCommand()
             {
                 Action = ResourceAction.PRIVATE,
@@ -343,40 +356,163 @@ namespace CSM.BaseGame.Injections
                 SubService = subService,
                 Level = level,
                 TaxRate = taxRate
-            });
-            return true;
+            }, __result);
         }
     }
 
     /// <summary>
     ///     Class to buffer EconomyResourceCommands to prevent packet spam.
     ///     Queued packets are sent by the ThreadingExtension every 2 seconds.
+    ///     Commands with the same parameters are aggregated: on the host every building's
+    ///     income and upkeep goes through here, which used to create tens of thousands of
+    ///     commands per batch in big cities.
     /// </summary>
     public static class ResourceCommandHandler
     {
-        private static readonly List<EconomyResourceCommand> _commands = new List<EconomyResourceCommand>();
+        private struct Key : IEquatable<Key>
+        {
+            public ResourceAction Action;
+            public Resource ResourceType;
+            public ItemClass.Service Service;
+            public ItemClass.SubService SubService;
+            public ItemClass.Level Level;
+            public DistrictPolicies.Taxation Taxation;
+            public int TaxRate;
+
+            public bool Equals(Key o)
+            {
+                return Action == o.Action && ResourceType == o.ResourceType && Service == o.Service &&
+                       SubService == o.SubService && Level == o.Level && Taxation == o.Taxation && TaxRate == o.TaxRate;
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is Key k && Equals(k);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = (int)Action;
+                    h = h * 31 + (int)ResourceType;
+                    h = h * 31 + (int)Service;
+                    h = h * 31 + (int)SubService;
+                    h = h * 31 + (int)Level;
+                    h = h * 31 + (int)Taxation;
+                    h = h * 31 + TaxRate;
+                    return h;
+                }
+            }
+        }
+
+        private class Entry
+        {
+            public long Amount;
+            public long Result;
+            public bool HasResult;
+        }
+
+        // Insertion order is kept so the receiver applies changes in roughly the original order
+        private static readonly Dictionary<Key, Entry> _entries = new Dictionary<Key, Entry>();
+        private static readonly List<Key> _order = new List<Key>();
+        private static readonly List<EconomyResourceCommand> _flushed = new List<EconomyResourceCommand>();
         private static readonly object _lock = new object();
+
+        // Keep aggregated amounts well within int range (ResourceAmount is an int)
+        private const long MaxAggregate = int.MaxValue / 2;
 
         public static void Queue(EconomyResourceCommand cmd)
         {
+            Queue(cmd, 0, false);
+        }
+
+        public static void Queue(EconomyResourceCommand cmd, long result)
+        {
+            Queue(cmd, result, true);
+        }
+
+        private static void Queue(EconomyResourceCommand cmd, long result, bool hasResult)
+        {
+            Key key = new Key
+            {
+                Action = cmd.Action,
+                ResourceType = cmd.ResourceType,
+                Service = cmd.Service,
+                SubService = cmd.SubService,
+                Level = cmd.Level,
+                Taxation = cmd.Taxation,
+                TaxRate = cmd.TaxRate
+            };
+
             lock (_lock)
             {
-                _commands.Add(cmd);
+                if (!_entries.TryGetValue(key, out Entry entry))
+                {
+                    entry = new Entry();
+                    _entries[key] = entry;
+                    _order.Add(key);
+                }
+                else if (Math.Abs(entry.Amount + cmd.ResourceAmount) > MaxAggregate)
+                {
+                    // Flush this entry early to avoid int overflow
+                    _flushed.Add(ToCommand(key, entry));
+                    entry.Amount = 0;
+                    entry.Result = 0;
+                }
+
+                entry.Amount += cmd.ResourceAmount;
+                if (hasResult)
+                {
+                    entry.Result += result;
+                    entry.HasResult = true;
+                }
             }
+        }
+
+        private static EconomyResourceCommand ToCommand(Key key, Entry entry)
+        {
+            return new EconomyResourceCommand
+            {
+                Action = key.Action,
+                ResourceType = key.ResourceType,
+                ResourceAmount = (int)entry.Amount,
+                Service = key.Service,
+                SubService = key.SubService,
+                Level = key.Level,
+                Taxation = key.Taxation,
+                TaxRate = key.TaxRate,
+                ExpectedResult = entry.Result,
+                HasExpectedResult = entry.HasResult
+            };
         }
 
         public static void Send()
         {
             EconomyResourceCommand[] cmdArray;
             // Take and clear atomically, otherwise commands queued from another thread
-            // between ToArray() and Clear() were lost (money drifting out of sync).
+            // between reading and clearing were lost (money drifting out of sync).
             lock (_lock)
             {
-                if (_commands.Count == 0)
+                if (_order.Count == 0 && _flushed.Count == 0)
                     return;
 
-                cmdArray = _commands.ToArray();
-                _commands.Clear();
+                List<EconomyResourceCommand> cmds = new List<EconomyResourceCommand>(_flushed.Count + _order.Count);
+                cmds.AddRange(_flushed);
+                foreach (Key key in _order)
+                {
+                    Entry entry = _entries[key];
+                    if (entry.Amount != 0 || entry.Result != 0)
+                        cmds.Add(ToCommand(key, entry));
+                }
+
+                _flushed.Clear();
+                _entries.Clear();
+                _order.Clear();
+
+                if (cmds.Count == 0)
+                    return;
+                cmdArray = cmds.ToArray();
             }
 
             Command.SendToAll(new EconomyResourcesCommand()
@@ -392,7 +528,9 @@ namespace CSM.BaseGame.Injections
         {
             lock (_lock)
             {
-                _commands.Clear();
+                _flushed.Clear();
+                _entries.Clear();
+                _order.Clear();
             }
         }
     }

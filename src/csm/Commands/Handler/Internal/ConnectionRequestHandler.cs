@@ -20,6 +20,19 @@ namespace CSM.Commands.Handler.Internal
     {
         public static Player WorldLoadingPlayer = null;
 
+        /// <summary>
+        ///     When the current join/resync started (used to time out joins that never finish).
+        /// </summary>
+        public static DateTime JoinStartedAt = DateTime.MaxValue;
+
+        public override void OnClientDisconnect(Player player)
+        {
+            if (WorldLoadingPlayer == player)
+            {
+                WorldLoadingPlayer = null;
+            }
+        }
+
         public ConnectionRequestHandler()
         {
             TransactionCmd = false;
@@ -173,6 +186,7 @@ namespace CSM.Commands.Handler.Internal
         public static void PrepareWorldLoad(Player newPlayer)
         {
             newPlayer.Status = ClientStatus.Downloading;
+            JoinStartedAt = DateTime.Now;
 
             MultiplayerManager.Instance.BlockGame(newPlayer.Username);
 
@@ -200,7 +214,32 @@ namespace CSM.Commands.Handler.Internal
             Player newPlayer = WorldLoadingPlayer;
             WorldLoadingPlayer = null;
 
+            // The joining player may have disconnected in the meantime
+            if (newPlayer == null)
+                return;
+
             new Thread(() =>
+            {
+                try
+                {
+                    TransferWorld(newPlayer);
+                }
+                catch (Exception ex)
+                {
+                    // Without this the host stayed blocked forever and the client hung at 0%
+                    Log.Error($"Failed to send the world to {newPlayer.Username}", ex);
+                    SimulationManager.instance.AddAction(() =>
+                    {
+                        Chat.Instance?.PrintGameMessage(Chat.MessageType.Error, $"Failed to send the save game to {newPlayer.Username}. They were disconnected.");
+                        // Disconnecting unblocks the game for everyone (see ClientJoiningHandler.OnClientDisconnect)
+                        (newPlayer as CSMPlayer)?.NetPeer.Disconnect();
+                    });
+                }
+            }).Start();
+        }
+
+        private static void TransferWorld(Player newPlayer)
+        {
             {
                 // Wait to get all remaining packets processed, because unprocessed packets
                 // before saving may end in an desynced game for the joining client
@@ -215,7 +254,13 @@ namespace CSM.Commands.Handler.Internal
                     Thread.Sleep(10);
                 }
 
-                WorldFileSlicer slicer = new WorldFileSlicer(SaveHelpers.GetWorldFile());
+                byte[] worldFile = SaveHelpers.GetWorldFile();
+                if (worldFile == null || worldFile.Length == 0)
+                {
+                    throw new Exception("Saving the world for the joining player failed (no save data).");
+                }
+
+                WorldFileSlicer slicer = new WorldFileSlicer(worldFile);
                 bool first = true;
 
                 while (slicer.RemainingBytes > 0)
@@ -233,7 +278,7 @@ namespace CSM.Commands.Handler.Internal
                 }
 
                 newPlayer.Status = ClientStatus.Loading;
-            }).Start();
+            }
         }
 
         /**

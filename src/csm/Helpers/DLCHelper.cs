@@ -7,7 +7,8 @@ namespace CSM.Helpers
         public static SteamHelper.ExpansionBitMask GetOwnedExpansions()
         {
             // Ignore christmas as it is only music related, but not in the radio station bit mask :/
-            return SteamHelper.GetOwnedExpansionMask() & ~SteamHelper.ExpansionBitMask.Christmas;
+            // Ignore Football2345 (European Club Pack): delisted cosmetic pack that newer players cannot obtain
+            return SteamHelper.GetOwnedExpansionMask() & ~SteamHelper.ExpansionBitMask.Christmas & ~SteamHelper.ExpansionBitMask.Football2345;
         }
 
         public static SteamHelper.ModderPackBitMask GetOwnedModderPacks()

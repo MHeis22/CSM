@@ -56,7 +56,7 @@ namespace CSM.BaseGame.Injections
         public static void Prefix(InstanceID ___m_InstanceID, float value)
         {
             byte park = ___m_InstanceID.Park;
-            _sendPacket = Singleton<DistrictManager>.instance.m_parks.m_buffer[park].m_academicStaffCount !=
+            _sendPacket = Singleton<DistrictManager>.instance.m_parks.m_buffer[park].m_coachCount !=
                           (byte)value;
         }
 

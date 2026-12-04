@@ -16,7 +16,9 @@ namespace CSM.Commands.Handler.Internal
 
         protected override void Handle(ClientLevelLoadedCommand command)
         {
-            Player P = MultiplayerManager.Instance.CurrentServer.ConnectedPlayers[command.SenderId];
+            if (!MultiplayerManager.Instance.CurrentServer.ConnectedPlayers.TryGetValue(command.SenderId, out CSMPlayer P))
+                return;
+
             P.Status = ClientStatus.Connected;
             CommandInternal.Instance.SendToOtherClients(new ClientJoiningCommand
             {

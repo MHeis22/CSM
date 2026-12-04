@@ -8,9 +8,19 @@ namespace CSM.BaseGame.Commands.Handler.Trees
     {
         protected override void Handle(TreeReleaseCommand command)
         {
+            // Skip if the tree is already released locally (avoids touching a reused slot)
+            if (TreeManager.instance.m_trees.m_buffer[command.TreeId].m_flags == 0)
+                return;
+
             IgnoreHelper.Instance.StartIgnore();
-            TreeManager.instance.ReleaseTree(command.TreeId);
-            IgnoreHelper.Instance.EndIgnore();
+            try
+            {
+                TreeManager.instance.ReleaseTree(command.TreeId);
+            }
+            finally
+            {
+                IgnoreHelper.Instance.EndIgnore();
+            }
         }
     }
 }

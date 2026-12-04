@@ -6,6 +6,7 @@ using CSM.API.Commands;
 using CSM.API.Networking.Status;
 using ArrayHandler = CSM.BaseGame.Injections.ArrayHandler;
 using ResourceCommandHandler = CSM.BaseGame.Injections.ResourceCommandHandler;
+using ZoneSyncState = CSM.BaseGame.Injections.ZoneSyncState;
 using CSM.Commands;
 using CSM.Commands.Data.Internal;
 using CSM.Commands.Handler.Game;
@@ -33,6 +34,12 @@ namespace CSM.Extensions
         {
             base.OnLevelLoaded(mode);
 
+            ModSupport.Instance.OnLevelLoaded(mode);
+
+            // Reset before queueing the client's event processing below, so the reset can't
+            // race with (and wipe the state of) commands applied on the simulation thread
+            ResetData();
+
             // When Client loads level then we process events to check if we are timed out while loading (not Client
             // anymore). After that we return, because Client disconnect unloads level.
             if (MultiplayerManager.Instance.CurrentRole == MultiplayerRole.Client)
@@ -46,13 +53,13 @@ namespace CSM.Extensions
                     }
 
                     MultiplayerManager.Instance.CurrentClient.Status = ClientStatus.Connected;
+
+                    // Apply what happened in the game while we were downloading/loading the world
+                    CommandReceiver.ReplayLoadingBuffer();
+
                     CommandInternal.Instance.SendToServer(new ClientLevelLoadedCommand());
                 });
             }
-
-            ModSupport.Instance.OnLevelLoaded(mode);
-
-            ResetData();
 
             // Add the chat log
             UIView.GetAView().AddUIComponent(typeof(ChatLogPanel));
@@ -89,6 +96,7 @@ namespace CSM.Extensions
             // Don't send money changes or stale id state from a previous session
             ResourceCommandHandler.Clear();
             ArrayHandler.Reset();
+            ZoneSyncState.Clear();
 
             // TODO: Check if we need to reset more caches
         }
@@ -99,32 +107,29 @@ namespace CSM.Extensions
 
             ModSupport.Instance.OnLevelUnloading();
 
-            //Code below destroys any created UI from the screen.
-            try
-            {
-                UIComponent _getui = UIView.GetAView().FindUIComponent<UIComponent>("ChatLogPanel");
-                UIComponent[] children = _getui.GetComponentsInChildren<UIComponent>();
+            // Code below destroys any created UI from the screen (null-safe instead of catching exceptions)
+            UIView view = UIView.GetAView();
+            if (view == null)
+                return;
 
-                foreach (UIComponent child in children)
+            UIComponent chatLogPanel = view.FindUIComponent<UIComponent>("ChatLogPanel");
+            if (chatLogPanel != null)
+            {
+                foreach (UIComponent child in chatLogPanel.GetComponentsInChildren<UIComponent>())
                 {
                     Object.Destroy(child);
                 }
-
-                // Destroy duplicated multiplayer button
-                UIComponent temp = UIView.GetAView().FindUIComponent("MPConnectionPanel");
-                if (temp)
-                    Object.Destroy(temp);
-
-                // Destroy multiplayer join panel
-                UIComponent clientJoinPanel = UIView.GetAView().FindUIComponent("MPClientJoinPanel");
-                if (clientJoinPanel)
-                    Object.Destroy(clientJoinPanel);
             }
-            catch (NullReferenceException)
-            {
-                // Ignore, because it sometimes throws them... (Not caused by us)
-                // TODO: Rework this to be more stable
-            }
+
+            // Destroy duplicated multiplayer button
+            UIComponent connectionPanel = view.FindUIComponent("MPConnectionPanel");
+            if (connectionPanel != null)
+                Object.Destroy(connectionPanel);
+
+            // Destroy multiplayer join panel
+            UIComponent clientJoinPanel = view.FindUIComponent("MPClientJoinPanel");
+            if (clientJoinPanel != null)
+                Object.Destroy(clientJoinPanel);
         }
     }
 }
