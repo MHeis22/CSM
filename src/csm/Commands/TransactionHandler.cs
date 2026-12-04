@@ -6,6 +6,7 @@ using CSM.API.Helpers;
 using ArrayHandler = CSM.BaseGame.Injections.ArrayHandler;
 using CSM.Commands.Data.Internal;
 using CSM.Container;
+using CSM.Helpers;
 
 namespace CSM.Commands
 {
@@ -91,6 +92,8 @@ namespace CSM.Commands
                     IgnoreHelper.Instance.ResetIgnore();
                 }
             }
+
+            IdCollisionHelper.AfterCommand(sender);
 
             ClearTransactions(sender);
         }

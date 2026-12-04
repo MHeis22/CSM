@@ -80,6 +80,7 @@
 		<Compile Include="Commands\Data\Internal\FinishTransactionCommand.cs" />
 		<Compile Include="Commands\Data\Internal\PlayerListCommand.cs" />
 		<Compile Include="Commands\Data\Internal\RequestWorldTransferCommand.cs" />
+		<Compile Include="Commands\Data\Internal\ResyncRequestCommand.cs" />
 		<Compile Include="Commands\Data\Internal\SlowdownCommand.cs" />
 		<Compile Include="Commands\Data\Internal\WorldTransferCommand.cs" />
 		<Compile Include="Commands\Handler\Game\SpeedPauseReachedHandler.cs" />
@@ -95,6 +96,7 @@
 		<Compile Include="Commands\Handler\Internal\FinishTransactionHandler.cs" />
 		<Compile Include="Commands\Handler\Internal\PlayerListHandler.cs" />
 		<Compile Include="Commands\Handler\Internal\RequestWorldTransferHandler.cs" />
+		<Compile Include="Commands\Handler\Internal\ResyncRequestHandler.cs" />
 		<Compile Include="Commands\Handler\Internal\SlowdownHandler.cs" />
 		<Compile Include="Commands\Handler\Internal\WorldTransferHandler.cs" />
 		<Compile Include="Container\ChatCommand.cs" />
@@ -118,6 +120,7 @@
 		<Compile Include="GS\Commands\Handler\ApiServer\ServerListResultHandler.cs" />
 		<Compile Include="GS\Commands\Handler\ApiServer\ServerRegistrationHandler.cs" />
 		<Compile Include="Helpers\AssemblyHelper.cs" />
+		<Compile Include="Helpers\IdCollisionHelper.cs" />
 		<Compile Include="Helpers\SaveHelpers.cs" />
 		<Compile Include="Helpers\DLCHelper.cs" />
 		<Compile Include="Helpers\SlowdownHelper.cs" />

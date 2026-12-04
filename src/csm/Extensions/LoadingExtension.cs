@@ -97,6 +97,7 @@ namespace CSM.Extensions
             ResourceCommandHandler.Clear();
             ArrayHandler.Reset();
             ZoneSyncState.Clear();
+            IdCollisionHelper.Reset();
 
             // TODO: Check if we need to reset more caches
         }

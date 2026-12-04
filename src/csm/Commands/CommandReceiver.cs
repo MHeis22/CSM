@@ -4,6 +4,7 @@ using CSM.API.Commands;
 using CSM.Commands.Data.Internal;
 using CSM.Commands.Handler.Internal;
 using CSM.API.Networking.Status;
+using CSM.Helpers;
 using CSM.Networking;
 using LiteNetLib;
 
@@ -68,6 +69,8 @@ namespace CSM.Commands
                 {
                     Log.Error($"Failed to apply buffered {buffered.Command.GetType().Name}", ex);
                 }
+
+                IdCollisionHelper.AfterCommand(buffered.Command.SenderId);
             }
         }
 
@@ -127,6 +130,7 @@ namespace CSM.Commands
             }
 
             handler.Parse(cmd);
+            IdCollisionHelper.AfterCommand(cmd.SenderId);
 
             return handler.RelayOnServer;
         }

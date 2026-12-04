@@ -60,6 +60,9 @@ namespace CSM.Extensions
                 _lastEconomyAndDropSync = DateTime.Now;
             }
 
+            // Resync after id collisions
+            IdCollisionHelper.Tick();
+
             // Finish transactions
             TransactionHandler.FinishSend();
 
